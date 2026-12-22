@@ -169,6 +169,8 @@ function requestScreen(systemAudio: boolean): Promise<MediaStream> {
 export class Recorder {
   /** Called when the user ends sharing from the browser's own bar, or a device disconnects. */
   onSourceEnded: (() => void) | null = null
+  /** Called about once a second with the next piece of the recording. */
+  onChunk: ((chunk: Blob) => void) | null = null
 
   private recorder: MediaRecorder | null = null
   private chunks: Blob[] = []
@@ -240,7 +242,9 @@ export class Recorder {
     this.watch = new Stopwatch()
     const recorder = new MediaRecorder(this.output, { mimeType, videoBitsPerSecond: 6_000_000 })
     recorder.ondataavailable = ({ data }) => {
-      if (data.size) this.chunks.push(data)
+      if (!data.size) return
+      this.chunks.push(data)
+      this.onChunk?.(data)
     }
     recorder.onerror = () => this.onSourceEnded?.()
     recorder.start(1000) // hand over data every second instead of holding it all until the end

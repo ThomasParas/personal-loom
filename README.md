@@ -46,6 +46,15 @@ Open http://localhost:5173. The database is in `backend/data/` and recordings ar
 
 Run the backend as a single process (no `--workers`), because the job worker lives inside it.
 
+## If the browser crashes while recording
+
+Recordings are saved in the browser about once a second while you make them. If the tab or the
+browser crashes, or you leave before uploading, the library and the record page offer to recover the
+recording. It is removed from the browser once it is uploaded or discarded.
+
+The copy exists only in that browser on that computer, and clearing the site's data deletes it. If
+the browser has no room for it, recording carries on without a backup.
+
 ## Transcription
 
 | `TRANSCRIBER` | What happens |
@@ -61,8 +70,10 @@ segment timestamps.
 
 `base.en` only understands English. For other languages use `WHISPER_MODEL=base` or larger.
 
-A video can be watched as soon as its MP4 is ready; the transcript appears when it is done. If
-transcription fails, the video stays up and its library card offers **Try again**.
+A video can be watched as soon as its MP4 is ready; the transcript appears when it is done. Long
+transcriptions run separately, so they do not hold up the next video. If
+transcription fails, the video stays up and its library card offers **Try again**, which redoes only
+the transcript while the video keeps playing.
 
 ## Store recordings in Cloudflare R2
 
@@ -117,16 +128,26 @@ Switching storage modes does not move existing recordings.
 - Everything else needs the owner password, or `API_TOKEN` as a bearer token. Changing the password
   signs out every session. Five wrong passwords in a minute lock that address out briefly.
 - Deleting a video removes the original upload, the MP4, the thumbnail and the transcript.
+- An upload that was started but not finished within 24 hours is removed, along with its share link.
 
-The original upload is kept next to the MP4 so a video can be processed again, for example with a
-better Whisper model. Allow for roughly twice the storage.
+The original upload is kept next to the MP4 so a video that failed can be processed again. Allow for roughly twice the storage.
 
 ## Back up
 
 Docker keeps everything in the `loom-data` and `loom-storage` volumes. Without Docker, copy
 `backend/data/` and `backend/storage/`. Stop the server first so the database is complete.
 
+## Upgrade
+
+Make a backup, then `git pull` and start the app again (`docker compose up -d --build` with Docker).
+The database is brought up to date at startup. If that fails, the database is left as it was and the
+server does not start. An older version of the app refuses to open a database that a newer one has
+already updated, so to go back you need the backup.
+
 ## Development
+
+Changing a table in `models.py` also needs a migration in `backend/app/migrations.py`; a test fails
+if they disagree.
 
 ```bash
 cd backend && uv run pytest
@@ -137,7 +158,8 @@ cd frontend && npm test && npm run build
 ```
 
 The media tests need `ffmpeg` and skip themselves without it. S3 is tested against a local fake
-(moto), and no test calls a paid API.
+(moto), and no test calls a paid API. GitHub Actions runs both sets of tests on every pull
+request and on `main`.
 
 ### Dependencies
 

@@ -6,6 +6,7 @@ Run a single process. The job worker lives inside it, and login throttling is ke
 import hashlib
 import hmac
 import logging
+import shutil
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -37,6 +38,8 @@ def create_app(
         media_key = hmac.new(secret_key, b"media", hashlib.sha256).digest()
         storage = local.LocalStorage(settings.storage_dir, media_key, settings.media_url_ttl_sec)
 
+    # Uploads that were still arriving when the server stopped. The browser sends them again.
+    shutil.rmtree(settings.data_dir / "uploads", ignore_errors=True)
     worker = Worker(
         sessions,
         storage,

@@ -30,6 +30,7 @@ class Video(Base):
     slug: Mapped[str] = mapped_column(String(32), unique=True, default=new_slug)
     title: Mapped[str]
     status: Mapped[str] = mapped_column(default="uploading")  # uploading|processing|ready|failed
+    # and "expired": an abandoned upload whose files are being removed. The API hides these.
     error: Mapped[str | None]
     # Separate from status: a video is watchable before, and even without, its transcript.
     transcript_status: Mapped[str] = mapped_column(default="pending")  # pending|ready|skipped|failed
@@ -94,6 +95,7 @@ class ProcessingJob(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     video_id: Mapped[str] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(default="process")  # process|transcribe
     status: Mapped[str] = mapped_column(default="queued", index=True)  # queued|running|done|failed
     attempts: Mapped[int] = mapped_column(default=0)
     error: Mapped[str | None]

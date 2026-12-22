@@ -12,6 +12,7 @@ import {
   Modal,
   Wordmark,
 } from '../components/ui'
+import { lostRecordings } from '../lib/drafts'
 import { formatBytes, formatDate, formatTime, shareUrl } from '../lib/format'
 
 const POLL_MS = 2500
@@ -29,6 +30,11 @@ export function LibraryPage() {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SearchResult[] | null>(null)
   const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [lost, setLost] = useState(0)
+
+  useEffect(() => {
+    void lostRecordings().then((recordings) => setLost(recordings.length))
+  }, [])
 
   const fail = useCallback(
     (e: unknown) => {
@@ -118,6 +124,17 @@ export function LibraryPage() {
         <div className="mb-6">
           <ErrorNote>{error}</ErrorNote>
         </div>
+      )}
+
+      {lost > 0 && (
+        <p className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-thread bg-paper px-5 py-3">
+          <span className="mr-auto">
+            {lost === 1 ? 'A recording was' : `${lost} recordings were`} never uploaded.
+          </span>
+          <Link to="/record" reloadDocument className={buttonClass()}>
+            Recover {lost === 1 ? 'it' : 'them'}
+          </Link>
+        </p>
       )}
 
       <main>

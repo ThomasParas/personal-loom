@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api/share/{slug}")
 
 
 def get_shared(slug: str, db: Db) -> Video:
-    video = db.scalar(select(Video).where(Video.slug == slug))
+    video = db.scalar(select(Video).where(Video.slug == slug, Video.status != "expired"))
     if video is None:
         raise HTTPException(404, "This link does not work. It may have been replaced or deleted.")
     return video
