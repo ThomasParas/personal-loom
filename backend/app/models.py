@@ -94,6 +94,7 @@ class ProcessingJob(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     video_id: Mapped[str] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(default="process")  # process|transcribe
     status: Mapped[str] = mapped_column(default="queued", index=True)  # queued|running|done|failed
     attempts: Mapped[int] = mapped_column(default=0)
     error: Mapped[str | None]

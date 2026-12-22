@@ -126,7 +126,17 @@ better Whisper model. Allow for roughly twice the storage.
 Docker keeps everything in the `loom-data` and `loom-storage` volumes. Without Docker, copy
 `backend/data/` and `backend/storage/`. Stop the server first so the database is complete.
 
+## Upgrade
+
+Make a backup, then `git pull` and start the app again (`docker compose up -d --build` with Docker).
+The database is brought up to date at startup. If that fails, the database is left as it was and the
+server does not start. An older version of the app refuses to open a database that a newer one has
+already updated, so to go back you need the backup.
+
 ## Development
+
+Changing a table in `models.py` also needs a migration in `backend/app/migrations.py`; a test fails
+if they disagree.
 
 ```bash
 cd backend && uv run pytest
