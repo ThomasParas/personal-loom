@@ -127,7 +127,7 @@ export function LibraryPage() {
       )}
 
       {lost > 0 && (
-        <p className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-line border-l-4 border-l-thread bg-paper px-5 py-3">
+        <p className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-thread bg-paper px-5 py-3">
           <span className="mr-auto">
             {lost === 1 ? 'A recording was' : `${lost} recordings were`} never uploaded.
           </span>

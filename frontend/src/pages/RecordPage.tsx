@@ -205,7 +205,7 @@ export function RecordPage() {
       {phase === 'setup' && lost.length > 0 && (
         <section
           aria-labelledby="lost"
-          className="mb-8 rounded-md border border-line border-l-4 border-l-thread bg-paper px-5 py-4"
+          className="mb-8 rounded-md border border-thread bg-paper px-5 py-4"
         >
           <h2 id="lost" className="text-lg font-bold">
             {lost.length === 1 ? 'A recording was' : `${lost.length} recordings were`} never uploaded
