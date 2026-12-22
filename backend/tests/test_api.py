@@ -5,6 +5,8 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.main import create_app
 from app.models import ProcessingJob
+from app.worker import media
+from app.worker.transcribe import Segment
 
 from .conftest import PASSWORD, TOKEN, make_webm, needs_ffmpeg
 
@@ -225,6 +227,81 @@ def test_transcription_failure_still_leaves_a_watchable_video(settings, tmp_path
         assert video["status"] == "ready"
         assert video["transcript_status"] == "failed"
         assert "whisper exploded" in video["transcript_error"]
+
+
+class ScriptedTranscriber:
+    """Runs one step per call. A step returns segments, or raises to fail."""
+
+    def __init__(self, *steps):
+        self.steps = list(steps)
+
+    def transcribe(self, wav):
+        return self.steps.pop(0)()
+
+
+def fail():
+    raise RuntimeError("whisper exploded")
+
+
+def plays(client, slug: str) -> bool:
+    shared = client.get(f"/api/share/{slug}").json()
+    if shared["status"] != "ready" or not shared["video_url"]:
+        return False
+    return client.get(shared["video_url"], headers={"Range": "bytes=0-99"}).status_code == 206
+
+
+@needs_ffmpeg
+def test_retrying_a_transcript_never_takes_the_video_offline(settings, tmp_path, monkeypatch):
+    played_during_retry = []
+
+    def check_then(result):
+        def step():
+            played_during_retry.append(plays(client, video["slug"]))
+            return result()
+
+        return step
+
+    transcriber = ScriptedTranscriber(
+        fail, check_then(fail), check_then(lambda: [Segment(0, 1, "finally")])
+    )
+    app = create_app(settings, transcriber=transcriber, start_worker=False)
+    with TestClient(app, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
+        video = record(client, tmp_path, app.state.worker.run_pending)
+        path = f"/api/videos/{video['id']}"
+        assert video["transcript_status"] == "failed"
+
+        def no_encoding(*args, **kwargs):
+            raise AssertionError("retrying a transcript must not encode the video again")
+
+        monkeypatch.setattr(media, "transcode", no_encoding)
+
+        for expected in ("failed", "ready"):
+            retried = client.post(f"{path}/retry")
+            assert retried.status_code == 202
+            assert (retried.json()["status"], retried.json()["transcript_status"]) == ("ready", "pending")
+            assert plays(client, video["slug"]), "while the retry waits its turn"
+            assert client.post(f"{path}/retry").status_code == 409, "one retry at a time"
+            app.state.worker.run_pending()
+            assert plays(client, video["slug"]), f"after the retry ended as {expected}"
+            assert client.get(path).json()["transcript_status"] == expected
+
+        assert played_during_retry == [True, True]
+        assert client.get("/api/videos/search", params={"q": "finally"}).json()
+
+
+@needs_ffmpeg
+def test_retry_that_cannot_read_the_video_only_fails_the_transcript(owner, app, tmp_path, run_jobs, monkeypatch):
+    video = record(owner, tmp_path, run_jobs)
+
+    def storage_down(*args):
+        raise OSError("storage is unreachable")
+
+    monkeypatch.setattr(app.state.storage, "materialize", storage_down)
+    owner.post(f"/api/videos/{video['id']}/retry")
+    run_jobs()
+    after = owner.get(f"/api/videos/{video['id']}").json()
+    assert (after["status"], after["transcript_status"]) == ("ready", "failed")
+    assert "unreachable" in after["transcript_error"]
 
 
 @needs_ffmpeg

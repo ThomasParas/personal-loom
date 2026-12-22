@@ -122,15 +122,15 @@ def _store_upload(file: UploadFile, storage: StorageBackend, video: Video, folde
             path.unlink(missing_ok=True)
 
 
-def _queue(request: Request, db: Session, video: Video, from_status: tuple[str, ...], **values) -> bool:
-    """Move the video to processing and add a job, once, even if two requests race."""
+def _queue(request: Request, db: Session, video: Video, kind: str, *expected, **values) -> bool:
+    """Add a job if the video is still in the expected state: once, even if two requests race."""
     moved = db.execute(
         update(Video)
-        .where(Video.id == video.id, Video.status.in_(from_status))
-        .values(status="processing", error=None, transcript_status="pending", **values)
+        .where(Video.id == video.id, *expected)
+        .values(transcript_status="pending", transcript_error=None, **values)
     ).rowcount
     if moved:
-        db.add(ProcessingJob(video_id=video.id))
+        db.add(ProcessingJob(video_id=video.id, kind=kind))
     db.commit()
     db.refresh(video)
     if moved:
@@ -149,17 +149,23 @@ def finalize(
         if size > request.app.state.settings.max_upload_mb * 1024 * 1024:
             storage.delete(video.raw_key)
             raise HTTPException(413, "The recording is larger than MAX_UPLOAD_MB")
-        _queue(request, db, video, ("uploading",), **body.model_dump())
+        changes = body.model_dump() | {"status": "processing"}
+        _queue(request, db, video, "process", Video.status == "uploading", **changes)
     return video_out(video, storage)
 
 
 @router.post("/{video_id}/retry", status_code=202)
 def retry(video: CurrentVideo, request: Request, db: Db, storage: Storage) -> VideoOut:
-    """Process the original recording again, after a failure or a change of transcriber."""
-    if video.transcript_status == "pending" and video.status == "ready":
-        raise HTTPException(409, "This video is still being transcribed")
-    if not _queue(request, db, video, ("failed", "ready")):
-        raise HTTPException(409, "This video is not finished yet")
+    """Transcribe a finished video again, or process a failed one from its original recording."""
+    if video.status == "ready":
+        # The MP4 is fine, so it stays online while only the transcript is redone.
+        idle = (Video.status == "ready", Video.transcript_status != "pending")
+        queued = _queue(request, db, video, "transcribe", *idle)
+    else:
+        changes = {"status": "processing", "error": None}
+        queued = _queue(request, db, video, "process", Video.status == "failed", **changes)
+    if not queued:
+        raise HTTPException(409, "This video is still being worked on")
     return video_out(video, storage)
 
 

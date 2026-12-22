@@ -62,7 +62,8 @@ segment timestamps.
 `base.en` only understands English. For other languages use `WHISPER_MODEL=base` or larger.
 
 A video can be watched as soon as its MP4 is ready; the transcript appears when it is done. If
-transcription fails, the video stays up and its library card offers **Try again**.
+transcription fails, the video stays up and its library card offers **Try again**, which redoes only
+the transcript while the video keeps playing.
 
 ## Store recordings in Cloudflare R2
 
@@ -118,8 +119,7 @@ Switching storage modes does not move existing recordings.
   signs out every session. Five wrong passwords in a minute lock that address out briefly.
 - Deleting a video removes the original upload, the MP4, the thumbnail and the transcript.
 
-The original upload is kept next to the MP4 so a video can be processed again, for example with a
-better Whisper model. Allow for roughly twice the storage.
+The original upload is kept next to the MP4 so a video that failed can be processed again. Allow for roughly twice the storage.
 
 ## Back up
 

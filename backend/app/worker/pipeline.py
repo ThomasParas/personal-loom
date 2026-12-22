@@ -88,7 +88,7 @@ class Worker:
                 elif video and video.transcript_status == "pending":
                     video.transcript_status, video.transcript_error = "failed", job.error
 
-    def _claim(self) -> tuple[int, str] | None:
+    def _claim(self) -> tuple[int, str, str] | None:
         with self._sessions.begin() as db:
             job = db.scalar(
                 select(ProcessingJob)
@@ -100,23 +100,29 @@ class Worker:
                 return None
             job.status = "running"
             job.attempts += 1
-            return job.id, job.video_id
+            return job.id, job.video_id, job.kind
 
-    def _run(self, job_id: int, video_id: str) -> None:
+    def _run(self, job_id: int, video_id: str, kind: str) -> None:
         error: str | None = None
         try:
-            self._process(video_id)
+            if kind == "transcribe":
+                self._transcribe_again(video_id)
+            else:
+                self._process(video_id)
         except VideoDeleted:
             log.info("Video %s was deleted during processing", video_id)
             return  # its job row went with it
         except Exception as exc:
-            log.exception("Processing video %s failed", video_id)
+            log.exception("Job %s for video %s failed", kind, video_id)
             error = str(exc) or type(exc).__name__
         with self._sessions.begin() as db:
             if error:
-                db.execute(
-                    update(Video).where(Video.id == video_id).values(status="failed", error=error)
+                failed = (
+                    {"transcript_status": "failed", "transcript_error": error}
+                    if kind == "transcribe"  # the video itself is still fine to watch
+                    else {"status": "failed", "error": error}
                 )
+                db.execute(update(Video).where(Video.id == video_id).values(**failed))
             db.execute(
                 update(ProcessingJob)
                 .where(ProcessingJob.id == job_id)
@@ -161,6 +167,22 @@ class Worker:
             )
             if wants_transcript:
                 self._transcribe(video, wav)
+
+    def _transcribe_again(self, video_id: str) -> None:
+        """Works from the finished MP4, which already has the trim applied."""
+        with self._sessions() as db:
+            video = db.get(Video, video_id)
+        if video is None:
+            raise VideoDeleted
+        with tempfile.TemporaryDirectory(dir=self._temp_dir) as folder:
+            workdir = Path(folder)
+            mp4 = self._storage.materialize(video.mp4_key, workdir)
+            if self._transcriber is None or not media.probe(mp4).has_audio:
+                self._update(video, transcript_status="skipped")
+                return
+            wav = workdir / "audio.wav"
+            media.extract_audio(mp4, wav)
+            self._transcribe(video, wav)
 
     def _update(self, video: Video, **values) -> None:
         with self._sessions.begin() as db:
