@@ -2,6 +2,8 @@ import logging
 import shutil
 import tempfile
 import threading
+import time
+from datetime import timedelta
 from pathlib import Path
 
 from sqlalchemy import select, update
@@ -16,6 +18,8 @@ log = logging.getLogger("loom.worker")
 
 MAX_ATTEMPTS = 3
 IDLE_POLL_SEC = 5
+ABANDONED_AFTER = timedelta(hours=24)  # must be longer than an upload link stays valid
+CLEANUP_INTERVAL_SEC = 3600
 KINDS = ("process", "transcribe")
 
 
@@ -66,10 +70,14 @@ class Worker:
             event.set()
 
     def _loop(self, kind: str) -> None:
+        next_cleanup = 0.0
         while not self._stopping:
             self._wake[kind].clear()
             try:
                 self.run_pending(kind)
+                if kind == "process" and time.monotonic() >= next_cleanup:
+                    next_cleanup = time.monotonic() + CLEANUP_INTERVAL_SEC
+                    self.remove_abandoned()
             except Exception:
                 log.exception("Worker loop error; retrying shortly")
             self._wake[kind].wait(IDLE_POLL_SEC)
@@ -92,6 +100,24 @@ class Worker:
                     video.status, video.error = "failed", job.error
                 elif video and video.transcript_status == "pending":
                     video.transcript_status, video.transcript_error = "failed", job.error
+
+    def remove_abandoned(self) -> None:
+        """Remove uploads that were started but never finished."""
+        with self._sessions.begin() as db:
+            # Marked first, so that nobody can finish an upload while its files are being deleted.
+            db.execute(
+                update(Video)
+                .where(Video.status == "uploading", Video.created_at < utcnow() - ABANDONED_AFTER)
+                .values(status="expired")
+            )
+        with self._sessions() as db:
+            for video in db.scalars(select(Video).where(Video.status == "expired")).all():
+                # If this fails the row stays, and with it the only record of what to delete.
+                for key in video.storage_keys:
+                    self._storage.delete(key)
+                db.delete(video)
+                db.commit()
+                log.info("Removed the abandoned upload %s", video.id)
 
     def _claim(self, kinds: tuple[str, ...]) -> tuple[int, str, str] | None:
         with self._sessions.begin() as db:

@@ -38,7 +38,7 @@ Storage = Annotated[StorageBackend, Depends(get_storage)]
 
 def get_video(video_id: str, db: Db) -> Video:
     video = db.get(Video, video_id)
-    if video is None:
+    if video is None or video.status == "expired":
         raise HTTPException(404, "Video not found")
     return video
 
@@ -55,7 +55,8 @@ def video_out(video: Video, storage: StorageBackend) -> VideoOut:
 
 @router.get("")
 def list_videos(db: Db, storage: Storage) -> list[VideoOut]:
-    videos = db.scalars(select(Video).order_by(Video.created_at.desc()))
+    newest_first = select(Video).order_by(Video.created_at.desc())
+    videos = db.scalars(newest_first.where(Video.status != "expired"))
     return [video_out(video, storage) for video in videos]
 
 
@@ -86,7 +87,9 @@ def create_video(body: NewVideo, db: Db, storage: Storage) -> NewVideoOut:
 
 
 @router.post("/{video_id}/upload", status_code=204)
-async def upload_recording(video: CurrentVideo, request: Request, storage: Storage) -> None:
+async def upload_recording(
+    video: CurrentVideo, request: Request, db: Db, storage: Storage
+) -> None:
     """Local storage mode only; in S3 mode the browser uploads straight to the bucket."""
     settings = request.app.state.settings
     if settings.storage_mode != "local":
@@ -107,6 +110,10 @@ async def upload_recording(video: CurrentVideo, request: Request, storage: Stora
         if (file.size or 0) > limit:
             raise too_large
         await run_in_threadpool(_store_upload, file, storage, video, settings.data_dir / "uploads")
+    if db.scalar(select(Video.status).where(Video.id == video.id)) in (None, "expired"):
+        # Removed while the file was still arriving, so nothing else would ever delete it.
+        storage.delete(video.raw_key)
+        raise HTTPException(404, "This video was removed during the upload")
 
 
 def _store_upload(file: UploadFile, storage: StorageBackend, video: Video, folder: Path) -> None:

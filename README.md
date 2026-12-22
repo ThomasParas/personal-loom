@@ -128,6 +128,7 @@ Switching storage modes does not move existing recordings.
 - Everything else needs the owner password, or `API_TOKEN` as a bearer token. Changing the password
   signs out every session. Five wrong passwords in a minute lock that address out briefly.
 - Deleting a video removes the original upload, the MP4, the thumbnail and the transcript.
+- An upload that was started but not finished within 24 hours is removed, along with its share link.
 
 The original upload is kept next to the MP4 so a video that failed can be processed again. Allow for roughly twice the storage.
 

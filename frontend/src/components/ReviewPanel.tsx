@@ -1,6 +1,6 @@
 import { Check, Download } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
-import { api, uploadRecording, type UploadTarget, type Video } from '../api/client'
+import { api, ApiError, uploadRecording, type UploadTarget, type Video } from '../api/client'
 import { copyText } from '../lib/clipboard'
 import { formatBytes, formatTime, shareUrl } from '../lib/format'
 import { Button, buttonClass, CopyButton, ErrorNote, Modal } from './ui'
@@ -31,7 +31,7 @@ export function ReviewPanel({
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  // Survives a failed attempt, so trying again keeps the same share link.
+  // Survives most failed attempts, so trying again keeps the same share link.
   const slot = useRef<{ video: Video; upload: UploadTarget; sent: boolean } | null>(null)
   const [saved, setSaved] = useState<Video | null>(null)
   const abort = useRef<AbortController | null>(null)
@@ -80,6 +80,8 @@ export function ReviewPanel({
         slot.current = null
         if (cancelled) void api.deleteVideo(cancelled.video.id).catch(() => {})
       } else {
+        // The upload link expired, or the server cleaned up this unfinished upload. Start afresh.
+        if (e instanceof ApiError && [403, 404].includes(e.status)) slot.current = null
         setError(`${(e as Error).message}. Your recording is still here; try again or save a copy.`)
       }
       setProgress(0)
