@@ -158,7 +158,8 @@ cd frontend && npm test && npm run build
 ```
 
 The media tests need `ffmpeg` and skip themselves without it. S3 is tested against a local fake
-(moto), and no test calls a paid API.
+(moto), and no test calls a paid API. GitHub Actions runs both sets of tests on every pull
+request and on `main`.
 
 ### Dependencies
 
