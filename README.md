@@ -154,3 +154,7 @@ The media tests need `ffmpeg` and skip themselves without it. S3 is tested again
 | React, React Router | UI and its four routes |
 | Tailwind CSS, lucide-react | Styling and icons |
 | Fontsource (Familjen Grotesk, Martian Mono) | Fonts, served from your own site |
+
+## License
+
+[MIT](LICENSE)
