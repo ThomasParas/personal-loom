@@ -46,6 +46,15 @@ Open http://localhost:5173. The database is in `backend/data/` and recordings ar
 
 Run the backend as a single process (no `--workers`), because the job worker lives inside it.
 
+## If the browser crashes while recording
+
+Recordings are saved in the browser about once a second while you make them. If the tab or the
+browser crashes, or you leave before uploading, the library and the record page offer to recover the
+recording. It is removed from the browser once it is uploaded or discarded.
+
+The copy exists only in that browser on that computer, and clearing the site's data deletes it. If
+the browser has no room for it, recording carries on without a backup.
+
 ## Transcription
 
 | `TRANSCRIBER` | What happens |

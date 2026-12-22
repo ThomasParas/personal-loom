@@ -4,6 +4,7 @@ import { LevelMeter } from '../components/LevelMeter'
 import { ReviewPanel } from '../components/ReviewPanel'
 import { Button, buttonClass, ErrorNote, Wordmark } from '../components/ui'
 import { useDevices, useInput } from '../lib/devices'
+import { Draft, lostRecordings, type SavedRecording } from '../lib/drafts'
 import { formatTime } from '../lib/format'
 import { type BubbleCorner, type CaptureMode, Recorder } from '../lib/recorder'
 
@@ -32,23 +33,50 @@ export function RecordPage() {
   const [error, setError] = useState('')
   const [take, setTake] = useState<{ blob: Blob; duration: number } | null>(null)
   const [unsaved, setUnsaved] = useState(false)
+  const [lost, setLost] = useState<SavedRecording[]>([])
   const recorder = useRef<Recorder | null>(null)
+  const draft = useRef<Draft | null>(null)
 
   const inputsOn = canRecord && phase !== 'review'
   const mic = useInput('audio', micId, inputsOn && micOn)
   const camera = useInput('video', cameraId, inputsOn && mode !== 'screen')
   const devices = useDevices(mic.stream ?? camera.stream)
 
+  const forgetDraft = useCallback(() => {
+    void draft.current?.remove()
+    draft.current = null
+  }, [])
+
   const reset = useCallback(() => {
+    forgetDraft()
     recorder.current?.dispose()
     recorder.current = null
     setTake(null)
     setUnsaved(false)
     setElapsed(0)
     setPhase('setup')
-  }, [])
+  }, [forgetDraft])
 
+  // Leaving the page keeps the draft on purpose: it is offered again next time.
   useEffect(() => () => recorder.current?.dispose(), [])
+
+  useEffect(() => {
+    if (phase === 'setup') void lostRecordings().then(setLost)
+  }, [phase])
+
+  async function recover(saved: SavedRecording) {
+    setError('')
+    try {
+      const recovered = await Draft.recover(saved)
+      if (!recovered) return setLost(await lostRecordings()) // open in another tab by now
+      draft.current = recovered.draft
+      setTake({ blob: recovered.blob, duration: saved.seconds })
+      setUnsaved(true)
+      setPhase('review')
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
 
   const finish = useCallback(async () => {
     const current = recorder.current
@@ -102,6 +130,9 @@ export function RecordPage() {
     if (!current) return
     try {
       current.onSourceEnded = () => void finish()
+      const saving = Draft.start()
+      draft.current = saving
+      current.onChunk = (chunk) => saving.append(chunk, current.seconds)
       current.start()
       setElapsed(0)
       setPhase('recording')
@@ -140,6 +171,7 @@ export function RecordPage() {
   }
 
   function restart() {
+    forgetDraft()
     recorder.current?.discard()
     if (recorder.current) recorder.current.onSourceEnded = reset
     setElapsed(0)
@@ -154,7 +186,10 @@ export function RecordPage() {
           blob={take.blob}
           duration={take.duration}
           onDiscard={reset}
-          onSaved={() => setUnsaved(false)}
+          onSaved={() => {
+            setUnsaved(false)
+            forgetDraft()
+          }}
         />
       </Frame>
     )
@@ -167,6 +202,32 @@ export function RecordPage() {
   return (
     <Frame showLibrary={phase === 'setup'}>
       <h1 className="sr-only">Record a video</h1>
+      {phase === 'setup' && lost.length > 0 && (
+        <section
+          aria-labelledby="lost"
+          className="mb-8 rounded-md border border-line border-l-4 border-l-thread bg-paper px-5 py-4"
+        >
+          <h2 id="lost" className="text-lg font-bold">
+            {lost.length === 1 ? 'A recording was' : `${lost.length} recordings were`} never uploaded
+          </h2>
+          <ul>
+            {lost.map((saved) => (
+              <li key={saved.id} className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <span className="mr-auto">
+                  {new Date(saved.startedAt).toLocaleString(undefined, {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })}
+                  <span className="ml-3 font-mono text-xs">{formatTime(saved.seconds)}</span>
+                </span>
+                <Button onClick={() => void recover(saved)}>
+                  <RotateCcw size={16} aria-hidden /> Recover
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <Stage
           mode={mode}
