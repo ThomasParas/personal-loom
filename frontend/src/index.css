@@ -1,0 +1,134 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/familjen-grotesk';
+@import '@fontsource-variable/martian-mono';
+
+/* Raw denim: indigo twill, unbleached cotton, one red selvedge thread. */
+@theme {
+  --font-sans: 'Familjen Grotesk Variable', sans-serif;
+  --font-mono: 'Martian Mono Variable', monospace;
+  --color-cotton: #eceeea;
+  --color-paper: #fafbf8;
+  --color-line: #cdd3d3;
+  --color-indigo: #1c2746;
+  --color-warp: #3a4d82;
+  --color-weft: #aab6d0;
+  --color-muted: #525d77;
+  --color-thread: #c92a22;
+  --color-thread-dark: #a51f18;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  body {
+    @apply bg-cotton font-sans text-base text-indigo antialiased;
+    padding-left: 12px;
+  }
+  /* The selvedge: the finished edge of the cloth, with its red thread. */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 12px;
+    z-index: 10;
+    background:
+      linear-gradient(var(--color-thread), var(--color-thread)) 5px 0 / 2px 100% no-repeat,
+      repeating-linear-gradient(transparent 0 3px, rgb(28 39 70 / 0.1) 3px 4px),
+      var(--color-paper);
+    border-right: 1px solid var(--color-line);
+  }
+  button,
+  [role='button'],
+  select {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-warp);
+    outline-offset: 2px;
+  }
+  mark {
+    background: none;
+    color: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    text-decoration-color: var(--color-thread);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+  dialog {
+    margin: auto;
+  }
+  dialog::backdrop {
+    background: rgb(28 39 70 / 0.55);
+  }
+}
+
+@utility twill {
+  background-color: var(--color-indigo);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgb(170 182 208 / 0.13) 0 1.5px,
+    transparent 1.5px 5px
+  );
+}
+
+/* Shown while a video is being processed: the twill slowly feeds through the loom. */
+@utility twill-moving {
+  background-size: 200% 200%;
+  animation: feed 1.6s linear infinite;
+}
+
+@keyframes feed {
+  to {
+    background-position: 0 -7.07px;
+  }
+}
+
+@keyframes count {
+  from {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+/* Two range inputs stacked on one track; only their handles take pointer events. */
+.trim input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  appearance: none;
+  background: none;
+  pointer-events: none;
+}
+.trim input::-webkit-slider-thumb {
+  appearance: none;
+  pointer-events: auto;
+  width: 12px;
+  height: 32px;
+  border-radius: 3px;
+  background: var(--color-thread);
+  cursor: ew-resize;
+}
+.trim input::-moz-range-thumb {
+  pointer-events: auto;
+  width: 12px;
+  height: 32px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--color-thread);
+  cursor: ew-resize;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,24 @@
+services:
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      STORAGE_DIR: /storage
+    volumes:
+      - loom-data:/data # database, signing key, Whisper models
+      - loom-storage:/storage # recordings, when STORAGE_MODE=local
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "${LOOM_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  loom-data:
+  loom-storage:
