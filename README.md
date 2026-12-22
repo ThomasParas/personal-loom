@@ -61,7 +61,8 @@ segment timestamps.
 
 `base.en` only understands English. For other languages use `WHISPER_MODEL=base` or larger.
 
-A video can be watched as soon as its MP4 is ready; the transcript appears when it is done. If
+A video can be watched as soon as its MP4 is ready; the transcript appears when it is done. Long
+transcriptions run separately, so they do not hold up the next video. If
 transcription fails, the video stays up and its library card offers **Try again**, which redoes only
 the transcript while the video keeps playing.
 

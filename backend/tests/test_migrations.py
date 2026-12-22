@@ -68,6 +68,17 @@ def test_library_from_before_migrations_still_works(old_database, settings):
         assert client.get("/api/videos/search", params={"q": "kubernetes"}).json() == []
 
 
+def test_transcription_interrupted_by_the_update_is_all_that_is_repeated(old_database, settings):
+    with closing(sqlite3.connect(old_database)) as db:
+        fill(db, "waiting", "waiting", "Waiting", "x")
+        db.execute("UPDATE processing_jobs SET status = 'running' WHERE video_id = 'waiting'")
+        db.commit()
+    migrations.migrate(old_database)
+    with closing(sqlite3.connect(old_database)) as db:
+        kinds = dict(db.execute("SELECT video_id, kind FROM processing_jobs"))
+    assert kinds == {"old-video": "process", "waiting": "transcribe"}
+
+
 def schema(path: Path) -> dict:
     inspector = inspect(create_engine(f"sqlite:///{path}"))
     return {

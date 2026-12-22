@@ -98,6 +98,9 @@ INITIAL = [
 
 JOB_KINDS = [
     "ALTER TABLE processing_jobs ADD COLUMN kind VARCHAR NOT NULL DEFAULT 'process'",
+    # One job used to do both. If the video is already up, only its transcript is left to do.
+    """UPDATE processing_jobs SET kind = 'transcribe' WHERE status IN ('queued', 'running')
+       AND video_id IN (SELECT id FROM videos WHERE status = 'ready')""",
 ]
 
 MIGRATIONS: list[list[str]] = [INITIAL, JOB_KINDS]

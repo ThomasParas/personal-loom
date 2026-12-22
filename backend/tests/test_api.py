@@ -1,3 +1,6 @@
+import threading
+import time
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -368,6 +371,91 @@ def test_job_that_keeps_crashing_the_server_is_given_up(owner, app, settings):
 
     create_app(settings, start_worker=False)
     assert owner.get(path).json()["status"] == "failed"
+
+
+def eventually(check, seconds: float = 20):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if result := check():
+            return result
+        time.sleep(0.05)
+    pytest.fail(f"still not true after {seconds} seconds")
+
+
+@needs_ffmpeg
+def test_slow_transcription_does_not_hold_up_the_next_video(settings, tmp_path):
+    started, release = threading.Event(), threading.Event()
+
+    def hold():
+        started.set()
+        assert release.wait(30)
+        return [Segment(0, 1, "first")]
+
+    transcriber = ScriptedTranscriber(hold, lambda: [Segment(0, 1, "second")])
+    app = create_app(settings, transcriber=transcriber)  # with its real worker threads
+    data = make_webm(tmp_path / "c.webm").read_bytes()
+
+    def send(client, title):
+        slot = new_slot(client, title)
+        upload(client, slot, data)
+        path = f"/api/videos/{slot['video']['id']}"
+        client.post(f"{path}/finalize", json={})
+        return lambda: client.get(path).json()
+
+    with TestClient(app, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
+        try:
+            first = send(client, "First")
+            assert started.wait(20)
+            second = send(client, "Second")
+            eventually(lambda: second()["status"] == "ready", seconds=10)
+            assert plays(client, second()["slug"])
+            assert first()["transcript_status"] == "pending", "the first is still being transcribed"
+            assert second()["transcript_status"] == "pending"
+        finally:
+            release.set()
+        eventually(lambda: first()["transcript_status"] == second()["transcript_status"] == "ready")
+
+
+@needs_ffmpeg
+def test_restart_during_transcription_only_repeats_the_transcription(settings, tmp_path, monkeypatch):
+    class ServerKilled(BaseException):
+        pass
+
+    def killed():
+        raise ServerKilled
+
+    app = create_app(settings, transcriber=ScriptedTranscriber(killed), start_worker=False)
+    with TestClient(app, headers={"Authorization": f"Bearer {TOKEN}"}) as client:
+        slot = new_slot(client)
+        upload(client, slot, make_webm(tmp_path / "c.webm").read_bytes())
+        path = f"/api/videos/{slot['video']['id']}"
+        client.post(f"{path}/finalize", json={})
+        with pytest.raises(ServerKilled):
+            app.state.worker.run_pending()
+        assert client.get(path).json()["transcript_status"] == "pending"
+
+        def no_encoding(*args, **kwargs):
+            raise AssertionError("the video was already finished")
+
+        monkeypatch.setattr(media, "transcode", no_encoding)
+        after = ScriptedTranscriber(lambda: [Segment(0, 1, "recovered")])
+        create_app(settings, transcriber=after, start_worker=False).state.worker.run_pending()
+        video = client.get(path).json()
+        assert (video["status"], video["transcript_status"]) == ("ready", "ready")
+
+
+@needs_ffmpeg
+def test_restart_just_after_publishing_does_not_encode_again(owner, app, settings, tmp_path, run_jobs, monkeypatch):
+    video = record(owner, tmp_path, run_jobs)
+    with app.state.sessions() as db:
+        db.query(ProcessingJob).filter_by(kind="process").update({"status": "running"})
+        db.commit()
+
+    encoded = []
+    monkeypatch.setattr(media, "transcode", lambda *args: encoded.append(args))
+    create_app(settings, start_worker=False).state.worker.run_pending()
+    assert encoded == []
+    assert owner.get(f"/api/videos/{video['id']}").json()["status"] == "ready"
 
 
 # --- owner actions ------------------------------------------------------------------------
